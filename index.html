@@ -275,11 +275,12 @@
       statusText.innerText = `⚠️ 尚未到達長輩家範圍`;
       btnBox.innerHTML = `
         <button class="big-btn btn-wait" onclick="fetchLocation()">
-          <span>距離最近：【${currentData.nearestCase || '個案'}】</span>
-          <span class="btn-sub">尚差約 ${currentData.nearestDistance || '--'} 公尺 (點此重整)</span>
+          <span>距離【${currentData.nearestCase || '長輩'}】家</span>
+          <span style="font-size: 30px; margin: 4px 0;">約 ${currentData.nearestDistance || '--'} 公尺</span>
+          <span class="btn-sub">到了再點這裡重新定位</span>
         </button>
       `;
-      warningBox.innerHTML = `<div class="warning-box">請抵達長輩住家門口（200 公尺內）再點擊。</div>`;
+      warningBox.innerHTML = `<div class="warning-box">請先到長輩家門口，再簽到。</div>`;
     }
 
     function selectCase(index) {
@@ -299,43 +300,77 @@
       document.getElementById("warning-box").innerHTML = "";
     }
 
-    // 零延遲樂觀更新
-    function submitPunch(punchType) {
+    // 送出打卡：等伺服器確認存好了，才顯示成功（網路差時不會「看起來成功、其實沒存到」）
+    let punching = false;
+    async function submitPunch(punchType) {
+      if (punching) return;
+      punching = true;
       if (navigator.vibrate) navigator.vibrate(60);
 
       const targetCaseName = selectedCase.name;
-
-      // 1. 視覺零延遲：瞬間切換成功畫面
-      document.getElementById("main-card").innerHTML = `
-        <div class="done-msg">
-          ✅ ${punchType}成功！<br>
-          <span style="font-size: 22px; color: #2D3748;">已完成【${targetCaseName}】${punchType}</span>
-          <div style="font-size: 14px; color: #718096; margin-top: 15px;">視窗即將自動關閉...</div>
+      const card = document.getElementById("main-card");
+      card.innerHTML = `
+        <div class="done-msg" style="color: #2D3748;">
+          ⏳ ${punchType}中…<br>
+          <span id="punch-sub" style="font-size: 20px; color: #718096;">正在送出【${targetCaseName}】，請稍候</span>
         </div>
       `;
 
-      // 2. 背景非同步送出資料（不阻礙畫面）
-      fetch(GAS_URL, {
-        method: "POST",
-        body: JSON.stringify({
-          action: "punch",
-          org: CURRENT_ORG,
-          userId: userProfile.userId,
-          userName: userProfile.displayName,
-          caseName: targetCaseName,
-          punchType: punchType,
-          distance: selectedCase.distance || 0,
-          lat: currentData.lat,
-          lng: currentData.lng
-        })
-      }).catch(err => {
-        console.error("背景存檔錯誤:", err);
-      });
+      const slowTimer = setTimeout(() => {
+        const sub = document.getElementById("punch-sub");
+        if (sub) sub.innerText = "網路較慢，請稍候，先不要關掉畫面";
+      }, 8000);
+      const ctrl = new AbortController();
+      const killTimer = setTimeout(() => ctrl.abort(), 30000);
 
-      // 3. 2 秒後關閉視窗
-      setTimeout(() => {
-        try { liff.closeWindow(); } catch(e) {}
-      }, 2000);
+      let result;
+      try {
+        const response = await fetch(GAS_URL, {
+          method: "POST",
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            action: "punch",
+            org: CURRENT_ORG,
+            userId: userProfile.userId,
+            userName: userProfile.displayName,
+            caseName: targetCaseName,
+            punchType: punchType,
+            distance: selectedCase.distance || 0,
+            lat: currentData.lat,
+            lng: currentData.lng
+          })
+        });
+        result = await response.json();
+      } catch (e) {
+        result = { status: "error", message: e && e.name === "AbortError" ? "等了 30 秒都沒有回應，可能是收訊不好。" : "網路連線失敗，可能是收訊不好。" };
+      }
+      clearTimeout(slowTimer);
+      clearTimeout(killTimer);
+      punching = false;
+
+      if (result && result.status === "success") {
+        card.innerHTML = `
+          <div class="done-msg">
+            ✅ ${result.message || (punchType + "成功！")}<br>
+            <span style="font-size: 22px; color: #2D3748;">已完成【${targetCaseName}】${punchType}</span>
+            <div style="font-size: 14px; color: #718096; margin-top: 15px;">視窗即將自動關閉...</div>
+          </div>
+        `;
+        setTimeout(() => {
+          try { liff.closeWindow(); } catch(e) {}
+        }, 2500);
+        return;
+      }
+
+      card.innerHTML = `
+        <div class="done-msg" style="color: #C53030; font-size: 28px; padding-bottom: 10px;">⚠️ ${punchType}沒有成功</div>
+        <div class="warning-box" style="margin-bottom: 16px;">${(result && result.message) || "請再按一次。"}</div>
+        <button class="big-btn ${punchType === "簽退" ? "btn-out" : "btn-in"}" onclick="submitPunch('${punchType}')">
+          <span>🔄 再按一次</span>
+          <span style="font-size: 28px; margin: 4px 0;">【${targetCaseName}】${punchType}</span>
+          <span class="btn-sub">重按不會重複記錄</span>
+        </button>
+      `;
     }
 
     function showError(msg) {
