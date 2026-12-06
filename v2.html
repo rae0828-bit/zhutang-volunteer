@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>志工訪視回報（試用版）</title>
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    button { touch-action: manipulation; font-family: inherit; }
+    body { margin: 0; padding: 14px; font-family: "PingFang TC", "Microsoft JhengHei", -apple-system, sans-serif;
+           background: #F0F4F8; color: #1A202C; }
+    .wrap { max-width: 460px; margin: 0 auto; }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .pill { font-size: 17px; font-weight: bold; background: #E2E8F0; padding: 6px 14px; border-radius: 50px; }
+    .trial { font-size: 13px; color: #975A16; background: #FEFCBF; padding: 4px 10px; border-radius: 50px; }
+    .step { font-size: 15px; color: #718096; font-weight: bold; margin: 6px 2px; }
+    h1 { font-size: 26px; margin: 4px 2px 14px; line-height: 1.35; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tab { flex: 1; font-size: 18px; font-weight: bold; padding: 12px 6px; border-radius: 14px; border: 2px solid #CBD5E0;
+           background: #fff; color: #4A5568; }
+    .tab.on { border-color: #2B6CB0; background: #EBF8FF; color: #2B6CB0; }
+    .case { width: 100%; text-align: left; background: #fff; border: 2px solid #E2E8F0; border-radius: 18px;
+            padding: 16px 16px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;
+            box-shadow: 0 3px 8px rgba(0,0,0,.05); }
+    .case:active { transform: scale(.98); border-color: #2B6CB0; }
+    .case .nm { font-size: 24px; font-weight: 900; }
+    .case .sub { font-size: 15px; color: #718096; margin-top: 4px; }
+    .tag { font-size: 15px; font-weight: bold; padding: 6px 10px; border-radius: 12px; white-space: nowrap; margin-left: 8px; }
+    .tag.todo { background: #FEEBC8; color: #9C4221; }
+    .tag.done { background: #C6F6D5; color: #22543D; }
+    .big { width: 100%; min-height: 96px; border: none; border-radius: 20px; margin-bottom: 12px; font-size: 26px;
+           font-weight: 900; color: #fff; display: flex; align-items: center; justify-content: center; gap: 12px;
+           box-shadow: 0 6px 16px rgba(0,0,0,.15); }
+    .big:active { transform: scale(.97); }
+    .m1 { background: #2B6CB0; } .m2 { background: #2C7A7B; } .m3 { background: #6B46C1; }
+    .c1 { background: #06C755; } .c2 { background: #DD6B20; } .c3 { background: #718096; }
+    .back { background: none; border: none; color: #4A5568; font-size: 18px; font-weight: bold; padding: 12px 4px; }
+    .note { width: 100%; font-size: 18px; padding: 12px; border: 2px solid #CBD5E0; border-radius: 14px; margin-bottom: 14px; }
+    .msg { background: #fff; border-radius: 20px; padding: 28px 18px; text-align: center; box-shadow: 0 6px 16px rgba(0,0,0,.08); }
+    .msg .t { font-size: 30px; font-weight: 900; line-height: 1.4; }
+    .msg .s { font-size: 19px; color: #4A5568; margin-top: 10px; line-height: 1.5; }
+    .ok { color: #06A84A; } .bad { color: #C53030; }
+    .warn { background: #FEFCBF; color: #744210; padding: 12px 14px; border-radius: 12px; font-size: 16px; margin: 10px 0; line-height: 1.5; }
+    .empty { text-align: center; color: #718096; font-size: 18px; padding: 24px 0; }
+    .loc { font-size: 14px; color: #718096; margin: 0 2px 10px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><span class="pill" id="who">志工連線中…</span><span class="trial">試用版</span></div>
+  <div id="app"><div class="msg"><div class="t">⏳ 載入中…</div><div class="s">請稍候</div></div></div>
+</div>
+<script>
+  const LIFF_ID = "2011244356-oKiBsEgd";
+  // 試用版後端（另一個部署網址；正式打卡網址不受影響）
+  const GAS_URL = "https://script.google.com/macros/s/AKfycbytQ-2Ql3sbxh1R8rfxSoiTXTtAOKW0te92Q4wH4et1To27AdoAEyQytpesgtejZ8HyBw/exec";
+  const ORG = new URLSearchParams(location.search).get("org") || "zhutang";
+
+  let profile = {}, cases = [], volunteer = "", month = "", tab = "mine";
+  let pos = null;            // { lat, lng, acc }
+  let pick = { name: "", method: "" };
+  let sending = false;
+
+  const $app = () => document.getElementById("app");
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function clear() { const a = $app(); a.innerHTML = ""; window.scrollTo(0, 0); return a; }
+
+  async function api(body, ms) {
+    const ctrl = new AbortController(); const kill = setTimeout(() => ctrl.abort(), ms || 30000);
+    try {
+      const r = await fetch(GAS_URL, { method: "POST", signal: ctrl.signal,
+        body: JSON.stringify(Object.assign({ org: ORG, userId: profile.userId, userName: profile.displayName }, body)) });
+      return await r.json();
+    } catch (e) {
+      return { status: "error", message: e && e.name === "AbortError" ? "等了 30 秒都沒有回應，可能是收訊不好。" : "網路連線失敗，可能是收訊不好。" };
+    } finally { clearTimeout(kill); }
+  }
+
+  // 定位只用來記錄、不擋送出；開頁就先背景抓
+  function watchLocation() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      p => { pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }; },
+      () => {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  }
+
+  async function init() {
+    try {
+      await liff.init({ liffId: LIFF_ID });
+      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      profile = await liff.getProfile();
+    } catch (e) { return fail("LINE 連線失敗，請關掉後從 LINE 重新開啟。"); }
+    document.getElementById("who").textContent = "志工：" + profile.displayName;
+    watchLocation();
+    loadCases();
+  }
+
+  async function loadCases() {
+    const a = clear(); a.appendChild(msgBox("⏳ 讀取長輩名單…", "請稍候"));
+    const res = await api(Object.assign({ action: "myCases" }, pos ? { lat: pos.lat, lng: pos.lng } : {}));
+    if (!res || res.status !== "success") return fail((res && res.message) || "讀取失敗，請再試一次。", loadCases);
+    cases = res.cases || []; volunteer = res.volunteer || ""; month = res.month || "";
+    if (volunteer) document.getElementById("who").textContent = "志工：" + volunteer;
+    if (!cases.some(c => c.mine)) tab = "all";
+    step1();
+  }
+
+  function sorted() {
+    const list = cases.filter(c => tab === "all" || c.mine);
+    return list.sort((x, y) => (x.n > 0) - (y.n > 0) || (x.mine === y.mine ? 0 : x.mine ? -1 : 1) ||
+      ((x.dist == null ? 1e9 : x.dist) - (y.dist == null ? 1e9 : y.dist)) || x.name.localeCompare(y.name, "zh-Hant"));
+  }
+
+  // 第 1 步：選長輩
+  function step1() {
+    const a = clear();
+    a.appendChild(el("div", "step", "第 1 步，共 3 步"));
+    a.appendChild(el("h1", "", "要回報哪一位長輩？"));
+    const tabs = el("div", "tabs");
+    [["mine", "我負責的"], ["all", "全部長輩"]].forEach(([k, t]) => {
+      const b = el("button", "tab" + (tab === k ? " on" : ""), t);
+      b.onclick = () => { tab = k; step1(); };
+      tabs.appendChild(b);
+    });
+    a.appendChild(tabs);
+    const todo = cases.filter(c => (tab === "all" || c.mine) && c.n === 0).length;
+    a.appendChild(el("div", "loc", month + " 月還沒訪：" + todo + " 位（排在最前面）"));
+    const list = sorted();
+    if (!list.length) a.appendChild(el("div", "empty", "名單裡沒有長輩，請按「全部長輩」或聯絡社區幹事。"));
+    list.forEach(c => {
+      const b = el("button", "case");
+      const left = el("div");
+      left.appendChild(el("div", "nm", c.name));
+      const bits = [];
+      if (c.dist != null) bits.push("距離約 " + c.dist + " 公尺");
+      if (tab === "all" && c.helper) bits.push("負責：" + c.helper);
+      if (c.last) bits.push("上次 " + c.last + (c.cond ? "・" + c.cond : ""));
+      if (bits.length) left.appendChild(el("div", "sub", bits.join("　")));
+      b.appendChild(left);
+      b.appendChild(el("span", "tag " + (c.n ? "done" : "todo"), c.n ? "本月 " + c.n + " 次" : "本月未訪"));
+      b.onclick = () => { pick = { name: c.name, method: "" }; step2(); };
+      a.appendChild(b);
+    });
+  }
+
+  // 第 2 步：怎麼訪的
+  function step2() {
+    const a = clear();
+    a.appendChild(el("div", "step", "第 2 步，共 3 步"));
+    a.appendChild(el("h1", "", "【" + pick.name + "】怎麼訪的？"));
+    [["到宅", "🏠", "到家裡訪視", "m1"], ["電話", "📞", "電話問安", "m2"], ["據點遇到", "🤝", "在據點遇到", "m3"]].forEach(([k, ic, t, cls]) => {
+      const b = el("button", "big " + cls); b.appendChild(el("span", "", ic)); b.appendChild(el("span", "", t));
+      b.onclick = () => { pick.method = k; if (k === "到宅") watchLocation(); step3(); };
+      a.appendChild(b);
+    });
+    const back = el("button", "back", "↩ 回上一步，換一位長輩"); back.onclick = step1; a.appendChild(back);
+  }
+
+  // 第 3 步：狀況如何（按下就送出）
+  function step3() {
+    const a = clear();
+    a.appendChild(el("div", "step", "第 3 步，共 3 步"));
+    a.appendChild(el("h1", "", "【" + pick.name + "】狀況如何？"));
+    const note = el("input", "note"); note.id = "note"; note.maxLength = 100; note.placeholder = "有話要補充可以打在這裡（可不填）";
+    a.appendChild(note);
+    [["平安", "😊", "平安", "c1"], ["需要關心", "⚠️", "需要關心", "c2"], ["不在家", "🚪", "不在家", "c3"]].forEach(([k, ic, t, cls]) => {
+      const b = el("button", "big " + cls); b.appendChild(el("span", "", ic)); b.appendChild(el("span", "", t));
+      b.onclick = () => send(k, note.value);
+      a.appendChild(b);
+    });
+    const back = el("button", "back", "↩ 回上一步"); back.onclick = step2; a.appendChild(back);
+  }
+
+  async function send(cond, note) {
+    if (sending) return; sending = true;
+    if (navigator.vibrate) navigator.vibrate(60);
+    const a = clear(); a.appendChild(msgBox("⏳ 送出中…", "【" + pick.name + "】" + cond));
+    const body = { action: "report", caseName: pick.name, method: pick.method, condition: cond, note: note || "" };
+    if (pick.method === "到宅" && pos) Object.assign(body, { lat: pos.lat, lng: pos.lng, acc: pos.acc });
+    const res = await api(body);
+    sending = false;
+    if (res && res.status === "success") {
+      const c = cases.find(x => x.name === pick.name);
+      if (c) { c.n = res.n || (c.n + 1); c.cond = cond; }
+      const box = clear();
+      const m = msgBox("✅ " + (res.message || "回報完成"), "【" + pick.name + "】" + pick.method + "・" + cond + "\n本月已訪 " + (res.n || 1) + " 次");
+      m.querySelector(".t").classList.add("ok");
+      box.appendChild(m);
+      const next = el("button", "big m1", "回報下一位"); next.style.marginTop = "16px"; next.onclick = step1; box.appendChild(next);
+      const close = el("button", "back", "關閉"); close.onclick = () => { try { liff.closeWindow(); } catch (e) {} }; box.appendChild(close);
+      return;
+    }
+    const box = clear();
+    const m = msgBox("⚠️ 沒有送出成功", (res && res.message) || "請再按一次。"); m.querySelector(".t").classList.add("bad");
+    box.appendChild(m);
+    const again = el("button", "big c1", "🔄 再送一次"); again.style.marginTop = "16px"; again.onclick = () => send(cond, note); box.appendChild(again);
+    const back = el("button", "back", "↩ 回上一步"); back.onclick = step3; box.appendChild(back);
+  }
+
+  function msgBox(t, s) {
+    const m = el("div", "msg"); m.appendChild(el("div", "t", t));
+    if (s) { const sub = el("div", "s"); sub.style.whiteSpace = "pre-line"; sub.textContent = s; m.appendChild(sub); }
+    return m;
+  }
+
+  function fail(msg, retry) {
+    const a = clear(); const m = msgBox("⚠️", msg); a.appendChild(m);
+    const b = el("button", "big c3", "🔄 重新整理"); b.style.marginTop = "16px";
+    b.onclick = retry || (() => location.reload()); a.appendChild(b);
+  }
+
+  init();
+</script>
+</body>
+</html>
