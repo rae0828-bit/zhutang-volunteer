@@ -53,6 +53,8 @@
     .msg .t { font-size: 29px; font-weight: 900; line-height: 1.4; } .msg .s { font-size: 20px; color: var(--mute); margin-top: 10px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
     .msg .no { font-size: 76px; font-weight: 900; line-height: 1.2; color: var(--blue); }
     .ok { color: var(--green); } .bad { color: #C53030; }
+    .top { display: flex; align-items: flex-start; gap: 8px; } .top .who { flex: 1; overflow-wrap: anywhere; } .top .small { white-space: nowrap; margin-bottom: 10px; }
+    .name { width: 100%; font-size: 26px; font-weight: bold; text-align: center; padding: 14px; border: 3px solid var(--blue); border-radius: 14px; margin: 6px 0 12px; color: var(--ink); background: #fff; }
     .unit { font-size: 16px; color: var(--mute); margin: 0 2px 2px; }
     .home { border-radius: 18px; background: #DCE6F1; padding: 10px 10px 1px; margin-bottom: 12px; }
     .home .both { width: 100%; font-size: 21px; font-weight: 900; padding: 14px 6px; border-radius: 13px; border: none; background: var(--green); color: #fff; margin-bottom: 10px; }
@@ -93,13 +95,13 @@
 <body>
 <div class="wrap">
   <div class="unit" id="unit"></div>
-  <div class="who" id="who">志工連線中…</div>
+  <div class="top"><div class="who" id="who">志工連線中…</div><div id="office"></div></div>
   <div id="net"></div>
   <div id="app"><div class="msg"><div class="t">⏳ 載入中…</div><div class="s">請稍候</div></div></div>
 </div>
 <script>
   // 太舊的手機讀不懂下面的程式：不要永遠停在「載入中」
-  setTimeout(function () { if (!window.__started) document.getElementById("app").innerHTML = '<div class="msg"><div class="t">這支手機的版本比較舊</div><div class="s">請更新 LINE 和手機系統再試一次，或告訴社區幹事幫您補登。</div></div>'; }, 12000);
+  setTimeout(function () { if (!window.__started) document.getElementById("app").innerHTML = '<div class="msg"><div class="t">這支手機的版本比較舊</div><div class="s">請更新 LINE 和手機系統再試一次，或告訴社區文書人員幫您補登。</div></div>'; }, 12000);
 </script>
 <script>
   const LIFF_ID = "2011244356-oKiBsEgd";
@@ -107,7 +109,7 @@
   const MISSED = ["不在家", "沒接電話"], HOW = { "到宅": "到家", "電話": "電話", "據點遇到": "外面遇到" };
 
   let org = "zhutang", me = {}, cases = [], recent = [], today = "", backDays = 7, days2 = [], people2 = [], choices = [], careKinds = [], contact = {}, asks = [], kinds = {}, wantCode = "", wantAt = "";
-  let tab = "visit", date = "", find = "", loadedOn = "", notice = "", lastPaint = 0, open = null;
+  let role = "", tab = "visit", date = "", find = "", loadedOn = "", notice = "", lastPaint = 0, open = null;
 
   const $ = id => document.getElementById(id);
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -131,7 +133,7 @@
     try {
       const r = await fetch(GAS_URL, { method: "POST", signal: ctrl ? ctrl.signal : undefined, body: JSON.stringify(Object.assign({ org: org, userId: me.userId, userName: me.displayName }, body)) });
       const t = await r.text();
-      try { return JSON.parse(t); } catch (e) { return { status: "sys", message: "系統忙線中，不是您手機的問題。請過幾分鐘再試；一直不行請告訴社區幹事。" }; }
+      try { return JSON.parse(t); } catch (e) { return { status: "sys", message: "系統忙線中，不是您手機的問題。請過幾分鐘再試；一直不行請告訴社區文書人員。" }; }
     } catch (e) { return { status: "net", message: "現在收訊不好，沒有連上。" }; } finally { clearTimeout(kill); }
   }
 
@@ -160,6 +162,13 @@
   }
   async function start() { clear().appendChild(box("⏳ 讀取長輩名單…", "請稍候")); await load(); pump(); }
 
+  // 只有文書人員、總幹事看得到；用手機的瀏覽器打開（LINE 裡面可能記不住登入、不能下載檔案），進去還是要帳號密碼
+  function office() { const o = $("office"); o.innerHTML = ""; if (role) o.appendChild(btn("small", "後台管理", openOffice)); }
+  function openOffice() {
+    const u = GAS_URL + "?org=" + org + "&openExternalBrowser=1";
+    try { if (liff.isInClient()) return liff.openWindow({ url: u, external: true }); } catch (e) {}
+    if (!window.open(u, "_blank")) location.href = u;
+  }
   let loading = false;
   async function load() { // 讀名單和補送不要同時進行：不然剛送到的那筆，名單上會看不到
     for (let i = 0; pumping && i < 100; i++) await new Promise(r => setTimeout(r, 200));
@@ -168,7 +177,7 @@
     if (!res.today) return fail("系統正在更新，請過幾分鐘再試一次。", start);
     cases = res.cases || []; recent = res.recent || []; today = res.today; loadedOn = ymd(new Date()); backDays = res.backDays || 7; days2 = res.days || []; people2 = res.mates || []; choices = res.choices || []; careKinds = res.careKinds || []; asks = res.asks || []; kinds = res.kinds || {}; contact = res.contact || {};
     if (!date || date > today || date < addDays(today, -backDays)) date = today;
-    $("who").textContent = "志工：" + (res.volunteer || me.displayName); $("unit").textContent = res.unit || "";
+    $("who").textContent = "志工：" + (res.volunteer || me.displayName); $("unit").textContent = res.unit || ""; role = res.role || ""; office();
     outbox().forEach(applyLocal); // 還沒送到的回報，畫面上先算進去
     home(); if (wantCode) { const k = wantCode, t = wantAt; wantCode = ""; door(k, t); }
   }
@@ -192,7 +201,7 @@
         const res = await api(job.body);
         if (res.status === "net" || res.status === "sys" || res.code === "pending" || /較多|忙線|太頻繁|標題列|表頭|停用中/.test(res.message || "") && res.status !== "success") { job.fail = (job.fail || 0) + 1; const q1 = outbox(); q1[0] = job; setOutbox(q1); netBar(res.status === "net" ? "" : res.message); retry = setTimeout(pump, Math.min(60000, 5000 * job.fail)); return; }
         const bad = res.status !== "success";
-        if (bad && watch && watch.at === job.at) { watch.t.textContent = "⚠️ 沒有存成功"; watch.t.className = "t bad"; watch.s.textContent = watch.say + "\n" + res.message + "\n請直接聯絡幹事。"; watch = null; }
+        if (bad && watch && watch.at === job.at) { watch.t.textContent = "⚠️ 沒有存成功"; watch.t.className = "t bad"; watch.s.textContent = watch.say + "\n" + res.message + "\n請直接聯絡文書人員。"; watch = null; }
         setOutbox(outbox().filter(j => j.at !== job.at));
         const ids = job.body.action === "report" ? job.body.people.map((p, i) => job.body.reqId + (i ? "-" + i : "")) : job.body.id ? [job.body.id] : [];
         const more = outbox().some(j => ids.indexOf(j.body.id) > -1);
@@ -222,8 +231,8 @@
   function netBar(msg) {
     if (watch) {
       const left = outbox(); if (!watch.t.isConnected) watch = null;
-      else if (!left.some(j => j.at === watch.at)) { watch.t.textContent = "✅ 已經送到"; watch.t.className = "t ok"; watch.s.textContent = watch.say + "\n幹事的待處理清單上看得到了。"; }
-      else if (left[0].fail) { watch.t.textContent = "⚠️ 還沒有送到"; watch.t.className = "t bad"; watch.s.textContent = watch.say + "\n先存在手機裡。急的話請直接聯絡幹事。"; }
+      else if (!left.some(j => j.at === watch.at)) { watch.t.textContent = "✅ 已經送到"; watch.t.className = "t ok"; watch.s.textContent = watch.say + "\n文書人員的待處理清單上看得到了。"; }
+      else if (left[0].fail) { watch.t.textContent = "⚠️ 還沒有送到"; watch.t.className = "t bad"; watch.s.textContent = watch.say + "\n先存在手機裡。急的話請直接聯絡文書人員。"; }
     }
     const n = $("net"), q = outbox(); n.innerHTML = "";
     if (notices.length) { const w = el("div", "warn", notices.map(t => "⚠️ " + t).join("\n")); w.style.whiteSpace = "pre-line"; w.appendChild(btn("line", "知道了", () => { notices = []; netBar(); })); n.appendChild(w); }
@@ -291,7 +300,7 @@
     if (tab === "log") return myLog(a);
     lateBars(a);
     if (tab === "visit" && date === today) { a.appendChild(btn("scan", "掃門口的 QR Code", scan, "📷")); a.appendChild(el("div", "hint", "到長輩家先掃，會自動跳出是哪一位。")); }
-    if (!cases.length) a.appendChild(el("div", "warn", "名冊上還沒有您負責的長輩，請告訴社區幹事。"));
+    if (!cases.length) a.appendChild(el("div", "warn", "名冊上還沒有您負責的長輩，請告訴社區文書人員。"));
     if (cases.length > 12) { const i = el("input", "find"); i.type = "search"; i.placeholder = "打姓名找長輩"; i.value = find; i.oninput = () => { find = i.value; order = null; draw(); }; a.appendChild(i); }
     const area = el("div"); area.id = "area"; a.appendChild(area);
     draw(); dayDraw(); window.scrollTo(0, y);
@@ -301,7 +310,7 @@
     const area = $("area"); if (!area) return; area.innerHTML = ""; let gs = groups();
     if (!order) order = gs.map(g => g.list[0].name); else gs.sort((x, y) => order.indexOf(x.list[0].name) - order.indexOf(y.list[0].name));
     const all = gs.reduce((s, g) => s.concat(g.list), []), left = all.filter(c => !(tab === "phone" ? c.np : c.nh) && !seen(c.name, M())).length;
-    const h = el("div", "hint", find ? (all.length ? "" : "找不到這個名字，請再看一下。") : !all.length ? "名單裡還沒有長輩，請聯絡社區幹事。" : left ? "這個月還有 " + left + (tab === "phone" ? " 位沒打到。" : " 位沒去過。") : tab === "phone" ? "這個月都打過了，謝謝您！" : "這個月都去過了，謝謝您！"); h.id = "left"; area.appendChild(h);
+    const h = el("div", "hint", find ? (all.length ? "" : "找不到這個名字，請再看一下。") : !all.length ? "名單裡還沒有長輩，請聯絡社區文書人員。" : left ? "這個月還有 " + left + (tab === "phone" ? " 位沒打到。" : " 位沒去過。") : tab === "phone" ? "這個月都打過了，謝謝您！" : "這個月都去過了，謝謝您！"); h.id = "left"; area.appendChild(h);
     gs.forEach(g => area.appendChild(group(g)));
   }
   // ---- 到家訪視：掃門口的 QR Code 為主；名單只用來看還有誰沒去，掃不到才從這裡填 ----
@@ -354,7 +363,7 @@
     if (list.length === 1) return ask(list[0], "visit", { by: "qr", start: start });
     pickMate(list, start, []);
   }
-  function noDoor(t) { const a = open ? clear() : sheet("nodoor"); open = "nodoor"; a.appendChild(box("⚠️ 沒有找到", t + "\n請從名單選長輩，並告訴幹事。")); a.appendChild(btn("big b-blue", "從名單選", () => { tab = "visit"; back(); })); call(a); }
+  function noDoor(t) { const a = open ? clear() : sheet("nodoor"); open = "nodoor"; a.appendChild(box("⚠️ 沒有找到", t + "\n請從名單選長輩，並告訴文書人員。")); a.appendChild(btn("big b-blue", "從名單選", () => { tab = "visit"; back(); })); call(a); }
   function pickMate(list, start, done, by) { // 同住的：一位一位填
     const a = open ? clear() : sheet("mate"); open = "mate"; window.scrollTo(0, 0); const left = list.filter(c => done.indexOf(c.name) < 0);
     a.appendChild(el("h1", "", done.length ? "✅ " + done.join("、") + " 存好了" : "這一戶有 " + list.length + " 位")); a.appendChild(el("div", "hint", done.length ? "同住的也一起關心嗎？" : "先填哪一位？"));
@@ -366,7 +375,7 @@
   const asksOf = k => asks.filter(q => k === "visit" || !q.visit);
   // 只留這次要填的題目：先填了又改成「沒遇到」，前面的答案不算
   function clean(k, meet, a) { const o = {}, met = !kinds[k].miss[meet]; asksOf(k).forEach(q => { if (!met && !q.all) return; [q.k, q.k + "-子選項", q.k + "-其他說明"].forEach(x => { if (a[x] != null && a[x] !== "") o[x] = a[x]; }); }); [URG, URGT].forEach(x => { if (a[x]) o[x] = a[x]; }); return o; }
-  // 跟伺服器同一套規則：哪些要請幹事關心
+  // 跟伺服器同一套規則：哪些要請文書人員關心
   function judge(k, meet, a) {
     a = clean(k, meet, a);
     const why = [], has = (q, x) => (a[q] || []).indexOf(x) > -1; let hot = false; const add = (t, h) => { why.push(t); if (h) hot = true; };
@@ -388,7 +397,7 @@
     a.appendChild(el("h1", "", (k === "phone" ? "📞 " : "🏠 ") + c.name)); const tb = el("div", "tm"); tb.id = "q-time"; a.appendChild(tb);
     const time = ed => { tb.innerHTML = ""; if (!ed && f.start) { tb.appendChild(el("span", "", (d === today ? "" : say(d) + " ") + f.start + " 開始" + (o.by === "qr" && !o.r ? "（已掃碼）" : ""))); tb.appendChild(btn("small", "改時間", () => time(1))); return; } tb.appendChild(el("span", "", (d === today ? "幾點開始？" : say(d) + " 大概幾點？"))); const i = el("input", "ti"); i.type = "time"; i.value = f.start; i.setAttribute("aria-label", "開始時間"); i.onchange = i.oninput = () => { f.start = i.value; save(); foot(); }; tb.appendChild(i); }; time(past && !f.start);
     if (k === "phone" && !o.r) [c.tel, c.tel2].filter(Boolean).forEach(t => { const x = el("a", "big b-blue", "📞 撥 " + t); x.href = "tel:" + t.replace(/[^\d+]/g, ""); x.onclick = () => { if (d === today && !f.meet) { f.start = hm(); time(); save(); } }; a.appendChild(x); });
-    if (k === "phone" && !c.tel && !o.r) a.appendChild(el("div", "warn", "名冊沒有登記電話，請問幹事。"));
+    if (k === "phone" && !c.tel && !o.r) a.appendChild(el("div", "warn", "名冊沒有登記電話，請問文書人員。"));
     const q0 = el("div", "q"); q0.id = "q-meet"; q0.appendChild(el("div", "qt", k === "phone" ? "有接電話嗎？" : "有遇到嗎？")); const g0 = el("div", "op" + (K.meet.length > 2 ? " c3" : " c2")); q0.appendChild(g0); a.appendChild(q0); const body = el("div"), ft = el("div"); a.appendChild(body); a.appendChild(ft);
     K.meet.forEach(m => { const b = btn(m === f.meet ? "on" : "", { "有遇": "有遇到", "未遇": "沒遇到", "接聽": "有接", "未接": "沒接" }[m] || m, () => { f.meet = m; [...g0.children].forEach(x => x.className = ""); b.className = "on"; save(); draw2(); jump(); }); g0.appendChild(b); });
     function word(q, w, need) { const t = el("textarea", "wt"); t.maxLength = 200; t.placeholder = "請寫一下（一定要寫）"; t.value = f.a[q] || ""; t.oninput = () => { f.a[q] = t.value; save(); foot(); }; w.appendChild(t); return t; }
@@ -413,7 +422,7 @@
     function jump(from) { const l = lack(k, f).filter(x => x[0] !== from)[0]; const e = l && $("q-" + l[0]) || (f.meet && $("send")); if (e) setTimeout(() => e.scrollIntoView({ behavior: "smooth", block: "center" }), 60); }
     function foot() {
       ft.innerHTML = ""; const l = lack(k, f), j = f.meet ? judge(k, f.meet, f.a) : null; [...document.querySelectorAll(".q.miss1")].forEach(x => x.classList.remove("miss1"));
-      if (f.meet) { const b = btn("big " + (l.length ? "b-gray" : j.cond === "需要關心" ? "b-orange" : "b-green"), l.length ? "還有 " + l.length + " 題沒填" : o.r ? "改好了，存起來" : j.cond === "需要關心" ? "送出，請幹事關心" : "送出", () => { const m = lack(k, f); if (m.length) { m.forEach(x => { const e = $("q-" + x[0]); if (e) e.classList.add("miss1"); }); return jump(); } send(j); }); b.id = "send"; ft.appendChild(b); }
+      if (f.meet) { const b = btn("big " + (l.length ? "b-gray" : j.cond === "需要關心" ? "b-orange" : "b-green"), l.length ? "還有 " + l.length + " 題沒填" : o.r ? "改好了，存起來" : j.cond === "需要關心" ? "送出，請文書人員關心" : "送出", () => { const m = lack(k, f); if (m.length) { m.forEach(x => { const e = $("q-" + x[0]); if (e) e.classList.add("miss1"); }); return jump(); } send(j); }); b.id = "send"; ft.appendChild(b); }
       if (k === "visit" && !o.r && !f.meet) ft.appendChild(btn("line", "不是到家裡，是在據點或路上遇到", () => { store.set(dk, null); report([c], "平安", "", "據點遇到"); back(); }));
       if (o.r) ft.appendChild(btn("line", "按錯了，取消這筆", () => { const b = clear(); b.appendChild(el("h1", "", "要取消這筆嗎？")); b.appendChild(el("div", "box", c.name + "，" + sayDay(o.r.date) + " " + o.r.time)); b.appendChild(btn("big b-red", "確定取消", () => { push({ at: Date.now(), time: hm(), text: c.name + " 的取消", body: { action: "revise", id: o.r.id, cancel: true } }); back(); })); b.appendChild(btn("line", "不取消，保留", back)); }));
       ft.appendChild(btn("line", "回名單，不要存", () => { store.set(dk, null); back(); }));
@@ -427,11 +436,11 @@
     }
     draw2(); if (keep && f.meet) a.insertBefore(el("div", "warn", "剛才填到一半的還在，接著填就好。"), tb);
   }
-  // 緊急、輕生念頭、需要通報：馬上讓志工知道有沒有送到，並聯絡幹事
+  // 緊急、輕生念頭、需要通報：馬上讓志工知道有沒有送到，並聯絡文書人員
   function hot(c, j) {
     const sent = outbox().slice(-1)[0], b = clear(); window.scrollTo(0, 0); const m = box("⏳ 傳送中…", c.name + "　" + j.why); b.appendChild(m); watch = { at: sent ? sent.at : 0, t: m.firstChild, s: m.lastChild, say: c.name + "　" + j.why }; netBar();
-    b.appendChild(el("div", "warn", (contact.tel ? "請現在就打電話告訴幹事。" : "請現在就聯絡幹事。") + "有立即危險，請先打 119 或 110。" + (/自殺|輕生/.test(j.why) ? "也可以打 1925 安心專線。" : "") + (/保護/.test(j.why) ? "113 保護專線整天都有人接。" : ""))); call(b);
-    const sh = el("a", "line", "用 LINE 傳給幹事"); sh.href = "https://line.me/R/share?text=" + encodeURIComponent("【請馬上看】" + mask(c.name) + "，志工 " + $("who").textContent.replace("志工：", "") + " 剛才回報需要緊急關心（" + say(today) + " " + hm() + "）。請到後台看詳細內容，謝謝。"); b.appendChild(sh); b.appendChild(btn("big b-blue", "回名單", back));
+    b.appendChild(el("div", "warn", (contact.tel ? "請現在就打電話告訴文書人員。" : "請現在就聯絡文書人員。") + "有立即危險，請先打 119 或 110。" + (/自殺|輕生/.test(j.why) ? "也可以打 1925 安心專線。" : "") + (/保護/.test(j.why) ? "113 保護專線整天都有人接。" : ""))); call(b);
+    const sh = el("a", "line", "用 LINE 傳給文書人員"); sh.href = "https://line.me/R/share?text=" + encodeURIComponent("【請馬上看】" + mask(c.name) + "，志工 " + $("who").textContent.replace("志工：", "") + " 剛才回報需要緊急關心（" + say(today) + " " + hm() + "）。請到後台看詳細內容，謝謝。"); b.appendChild(sh); b.appendChild(btn("big b-blue", "回名單", back));
   }
   // 舊的回報方式：只留給「在據點或路上遇到」
   function report(list, cond, note, method) {
@@ -440,16 +449,16 @@
   function more(c, r) { // 沒有平台題目的舊紀錄：只能取消
     const a = sheet("more"); a.appendChild(el("h1", "", c.name)); a.appendChild(el("div", "box", sayDay(r.date) + "，" + (HOW[r.method] || "") + "，" + r.cond)); a.appendChild(btn("big b-red", "取消這筆", () => { push({ at: Date.now(), time: hm(), text: c.name + " 的取消", body: { action: "revise", id: r.id, cancel: true } }); back(); })); a.appendChild(btn("line", "回名單", back));
   }
-  function call(a) { if (contact && contact.tel) { const t = el("a", "big b-red", "📞 打給" + (contact.name || "幹事")); t.href = "tel:" + contact.tel.replace(/[^\d+#]/g, ""); a.appendChild(t); } }
+  function call(a) { if (contact && contact.tel) { const t = el("a", "big b-red", "📞 打給" + (contact.name || "文書人員")); t.href = "tel:" + contact.tel.replace(/[^\d+#]/g, ""); a.appendChild(t); } }
 
   function days() {
     const a = sheet("days"); a.appendChild(el("h1", "", "要補報哪一天的訪視？"));
     for (let i = 1; i <= backDays; i++) { const d = addDays(today, -i); a.appendChild(btn("line", sayDay(d), () => { date = d; if (tab === "log") tab = "visit"; back(); })); }
-    a.appendChild(el("div", "hint", "超過 " + backDays + " 天的，請告訴社區幹事幫您補登。")); a.appendChild(btn("line", "回名單", back));
+    a.appendChild(el("div", "hint", "超過 " + backDays + " 天的，請告訴社區文書人員幫您補登。")); a.appendChild(btn("line", "回名單", back));
   }
   function myLog(a) {
     const byMate = days2.filter(d => d.by && !dayRows(d.date).length).sort((x, y) => y.date.localeCompare(x.date)); // 一起去的人幫他記的
-    byMate.forEach(d => a.appendChild(el("div", "box", sayDay(d.date) + "，" + d.by + "幫您記了 " + sayMin(d.min) + "。您不用再填；不對的話請告訴幹事。")));
+    byMate.forEach(d => a.appendChild(el("div", "box", sayDay(d.date) + "，" + d.by + "幫您記了 " + sayMin(d.min) + "。您不用再填；不對的話請告訴文書人員。")));
     if (!recent.length) return byMate.length ? null : a.appendChild(el("div", "hint", "最近一個月還沒有回報。"));
     const ym = today.slice(0, 7), tm = new Set(recent.filter(r => r.date.slice(0, 7) === ym && !r.miss && MISSED.indexOf(r.cond) < 0).map(r => r.date + r.caseName + r.method)).size, min = days2.filter(d => d.date.slice(0, 7) === ym && dayRows(d.date).length).reduce((x, d) => x + d.min, 0);
     a.appendChild(el("div", "box", "這個月已經關心 " + tm + " 人次" + (min ? "，服務 " + sayMin(min) : "") + "，辛苦了！")); a.appendChild(el("div", "hint", "3 天內送出的可以自己改。"));
@@ -461,10 +470,28 @@
     });
   }
 
-  // 還沒開通：編號放大，方便唸給幹事聽
+  // 還沒開通：先填本名，再把編號告訴文書人員
   function pending(res) {
-    $("who").textContent = "您好，" + (me.displayName || ""); const a = clear(), m = el("div", "msg"); m.appendChild(el("div", "t", res.no ? "請告訴幹事您的編號" : "還沒有開通")); if (res.no) m.appendChild(el("div", "no", res.no + " 號"));
-    m.appendChild(el("div", "s", res.no ? "幹事幫您開通後，按下面的按鈕就能使用。" : (res.message || "請聯絡社區幹事協助開通。"))); a.appendChild(m); contact = res.contact || {}; call(a); a.appendChild(btn("big b-green", "開通好了，重新整理", start, "🔄"));
+    role = ""; office(); contact = res.contact || {}; $("who").textContent = "您好，" + (me.displayName || ""); const a = clear();
+    if (!res.no) { a.appendChild(box("還沒有開通", res.message || "請聯絡社區文書人員協助開通。")); call(a); a.appendChild(btn("big b-green", "開通好了，重新整理", start, "🔄")); return; }
+    const ask = () => {
+      a.innerHTML = ""; lastPaint = Date.now(); a.appendChild(el("h1", "", "第一次使用，請填您的本名"));
+      const i = el("input", "name"); i.type = "text"; i.maxLength = 12; i.placeholder = "例如：王小明"; i.setAttribute("aria-label", "本名"); i.autocomplete = "name"; i.value = res.said || ""; a.appendChild(i);
+      const w = el("div", "hint", "請填真正的姓名，不是 LINE 的名稱。"); a.appendChild(w);
+      const b = btn("big b-blue", "填好了", async () => {
+        const n = i.value.replace(/[\s　]/g, ""); if (n.length < 2) { w.textContent = "請填您的本名，例如：王小明。"; w.style.color = "#C53030"; i.focus(); return; }
+        b.disabled = true; b.lastChild.textContent = "傳送中…"; const r = await api({ action: "myName", name: n });
+        if (r.open) return start(); // 剛好已經幫他開通了
+        if (r.status === "success") { res.said = r.said; return show(); }
+        b.disabled = false; b.lastChild.textContent = "填好了"; w.textContent = r.message || "沒有傳成功，請再按一次。"; w.style.color = "#C53030";
+      });
+      a.appendChild(b); a.appendChild(el("div", "hint", "您的編號是 " + res.no + " 號。"));
+    };
+    const show = () => {
+      a.innerHTML = ""; lastPaint = Date.now(); const m = el("div", "msg"); m.appendChild(el("div", "t", res.said)); m.appendChild(el("div", "no", res.no + " 號")); m.appendChild(el("div", "s", "請告訴文書人員您的編號。\n開通後，按下面的按鈕就能使用。")); a.appendChild(m); call(a);
+      a.appendChild(btn("big b-green", "開通好了，重新整理", start, "🔄")); a.appendChild(btn("line", "姓名填錯了，重新填", ask));
+    };
+    res.said ? show() : ask();
   }
   function box(t, s) { const m = el("div", "msg"); m.appendChild(el("div", "t", t)); if (s) m.appendChild(el("div", "s", s)); return m; }
   function fail(msg, again, ct, title) { const a = clear(); a.appendChild(box(title || "⚠️ 沒有連上", msg)); a.appendChild(btn("big b-green", "重新整理", again || (() => location.reload()), "🔄")); if (ct) { contact = ct; call(a); } }
