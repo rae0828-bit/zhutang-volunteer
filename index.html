@@ -151,7 +151,7 @@
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
       me = await liff.getProfile();
     } catch (e) { return fail("LINE 連線失敗，請關掉後從 LINE 重新開啟。"); }
-    try { history.replaceState({ p: 0 }, "", location.pathname + "?org=" + org); } catch (e) {} // 拿掉代碼：重新整理不會又跳回那一戶
+    try { history.replaceState({ p: 0 }, "", location.pathname + "?org=" + org); } catch (e) {} // 拿掉代碼：重新整理不會又跳回那一位
     if (!store.get("agree")) return agree();
     start();
   }
@@ -348,7 +348,7 @@
     if (window.liff && liff.scanCodeV2) {
       try { const r = await liff.scanCodeV2(); if (!r || !r.value) return; const k = readCode(r.value); return k ? door(k) : noDoor("這不是志工服務用的 QR Code。"); } catch (e) { if (/cancel|user/i.test(String(e && e.message || ""))) return; }
     }
-    const a = sheet("how"); a.appendChild(el("h1", "", "用手機相機掃也可以")); a.appendChild(el("div", "box", "打開 LINE 上面的掃描，或手機的相機，對準門口的 QR Code，會自動跳回這裡。")); a.appendChild(btn("line", "回名單", back));
+    const a = open ? clear() : sheet("how"); open = "how"; a.appendChild(el("h1", "", "用手機相機掃也可以")); a.appendChild(el("div", "box", "打開 LINE 上面的掃描，或手機的相機，對準門口的 QR Code，會自動跳回這裡。")); a.appendChild(btn("line", "回名單", back));
   }
   // 掃到門口的 QR Code：掃的時間就是開始時間
   async function door(code, at) {
@@ -356,18 +356,19 @@
     if (!list.length) { const a = open ? clear() : sheet("find"); open = "find"; a.appendChild(box("⏳ 找一下是哪一位…")); await refresh(); list = find1(); if (open !== "find") return; clear(); } // 名單是舊的（剛新增的長輩）：重新讀一次再找
     date = today;
     if (!list.length) { // 不是自己負責的：說是誰負責，代班才往下填
-      const r = await api({ action: "door", code: code }); if (r.status !== "success") return noDoor(r.status === "error" ? r.message : "現在連不上網路，查不到這一戶。"); if (!r.people.length) return noDoor("找不到這一戶，可能已經結案或換新的 QR Code。");
+      const r = await api({ action: "door", code: code }); if (r.status !== "success") return noDoor(r.status === "error" ? r.message : "現在連不上網路，查不到是哪一位。"); if (!r.people.length) return noDoor("找不到這位長輩，可能已經結案，或門口換了新的 QR Code。");
       const who = r.people.map(p => p.helper).filter((x, i, l) => x && l.indexOf(x) === i).join("、"), a = open ? clear() : sheet("other"); open = "other"; window.scrollTo(0, 0);
-      a.appendChild(box("這一戶不是您負責的", who ? "負責的志工是 " + who + "。" : "這一戶還沒有負責的志工。")); a.appendChild(btn("big b-orange", "我今天代班，要填這一戶", () => { const l = r.people.map(p => ({ name: p.name, helper: p.helper, guest: true })); l.length === 1 ? ask(l[0], "visit", { by: "qr", start: start }) : pickMate(l, start, []); })); a.appendChild(btn("line", "掃錯了，回名單", back)); return;
+      a.appendChild(box("這位長輩不是您負責的", r.people.map(p => p.name).join("、") + (who ? "，負責的志工是 " + who + "。" : "，還沒有負責的志工。"))); a.appendChild(btn("big b-orange", "我今天代班，要填這位", () => ask({ name: r.people[0].name, helper: r.people[0].helper, guest: true }, "visit", { by: "qr", start: start }))); a.appendChild(btn("line", "掃錯了，回名單", back)); return;
     }
-    if (list.length === 1) return ask(list[0], "visit", { by: "qr", start: start });
-    pickMate(list, start, []);
+    ask(list[0], "visit", { by: "qr", start: start }); // 一位長輩一張
   }
   function noDoor(t) { const a = open ? clear() : sheet("nodoor"); open = "nodoor"; a.appendChild(box("⚠️ 沒有找到", t + "\n請從名單選長輩，並告訴文書人員。")); a.appendChild(btn("big b-blue", "從名單選", () => { tab = "visit"; back(); })); call(a); }
-  function pickMate(list, start, done, by) { // 同住的：一位一位填
-    const a = open ? clear() : sheet("mate"); open = "mate"; window.scrollTo(0, 0); const left = list.filter(c => done.indexOf(c.name) < 0);
-    a.appendChild(el("h1", "", done.length ? "✅ " + done.join("、") + " 存好了" : "這一戶有 " + list.length + " 位")); a.appendChild(el("div", "hint", done.length ? "同住的也一起關心嗎？" : "先填哪一位？"));
-    left.forEach(c => a.appendChild(btn("big b-blue", c.name, () => ask(c, "visit", { by: by || "qr", start: done.length ? hm() : start, home: list, done: done })))); a.appendChild(btn("line", done.length ? "這次只填這位，回名單" : "回名單", back));
+  function pickMate(list, done, by, d) { // 同住的：各掃各的 QR Code，一位一位填。那天已經回報過的不再問
+    const left = list.filter(c => done.indexOf(c.name) < 0 && !recent.some(r => r.caseName === c.name && r.date === d && r.method !== "電話問安")), qr = by === "qr"; if (!left.length) return back();
+    const a = open ? clear() : sheet("mate"); open = "mate"; window.scrollTo(0, 0);
+    a.appendChild(el("h1", "", "✅ " + done.join("、") + " 存好了")); a.appendChild(el("div", "hint", "同住的 " + left.map(c => c.name).join("、") + " 也一起關心嗎？"));
+    if (qr) { a.appendChild(btn("scan", "掃下一位的 QR Code", scan, "📷")); a.appendChild(el("div", "hint", "掃不到，再按名字填。")); }
+    left.forEach(c => a.appendChild(btn(qr ? "line" : "big b-blue", c.name, () => ask(c, "visit", { by: "list", start: hm(), home: list, done: done })))); a.appendChild(btn("line", "這次只填這位，回名單", back));
   }
 
   // ---------------- 填答案：題目和必填跟平台一樣 ----------------
@@ -431,7 +432,7 @@
       f.a = clean(k, f.meet, f.a); const j = judge(k, f.meet, f.a), ans = { k: k, s: f.start, m: f.meet, by: o.by, a: f.a, n: f.note.trim() }, note = [j.why, f.note.trim()].filter(String).join("；"); if (navigator.vibrate) navigator.vibrate(50); store.set(dk, null);
       if (o.r) push({ at: Date.now(), time: hm(), text: c.name + " 的更正", body: { action: "revise", id: o.r.id, method: K.method, condition: j.cond, note: f.note.trim(), start: f.start, meet: f.meet, a: f.a, ans: ans, show: note } });
       else push({ at: Date.now(), time: f.start, text: c.name + " " + K.name, body: { action: "report", kind: k, reqId: newId(), date: d, start: f.start, by: o.by, method: K.method, people: [{ name: c.name, meet: f.meet, a: f.a, note: f.note.trim(), condition: j.cond, ans: ans, show: note }] } });
-      if (j.hot) return hot(c, j); const list = o.home, done = (o.done || []).concat(c.name); if (!list && !o.r && k === "visit" && mates(c).length) return pickMate([c].concat(mates(c)), f.start, done, o.by); if (list && done.length < list.length) return pickMate(list, o.start, done, o.by);
+      if (j.hot) return hot(c, j); const list = o.home, done = (o.done || []).concat(c.name); const all = list || [c].concat(mates(c)); if (!o.r && k === "visit" && done.length < all.length) return pickMate(all, done, o.by, d);
       back();
     }
     draw2(); if (keep && f.meet) a.insertBefore(el("div", "warn", "剛才填到一半的還在，接著填就好。"), tb);
